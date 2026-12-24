@@ -1,31 +1,39 @@
 package com.example.kafka_orders.OrderProducer;
 
+import com.example.kafka_orders.event.OrderCreatedEvent;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.stereotype.Service;
+
+import java.util.concurrent.CompletableFuture;
 
 @Service
 public class OrderProducer {
 
-    private final KafkaTemplate<String, String> kafkaTemplate;
+    private final KafkaTemplate<String, OrderCreatedEvent> kafkaTemplate;
 
     public OrderProducer(
-            KafkaTemplate<String, String> kafkaTemplate) {
+            KafkaTemplate<String, OrderCreatedEvent> kafkaTemplate) {
         this.kafkaTemplate = kafkaTemplate;
     }
 
-    public void sendOrder(String orderId) {
+    public CompletableFuture<OrderCreatedEvent> sendOrder(
+            OrderCreatedEvent event) {
 
-        String message = "Order created: " + orderId;
+        return kafkaTemplate.send(
+                "orders.created",
+                event.orderId(),
+                event
+        ).thenApply(result -> {
 
-        kafkaTemplate.send("orders", orderId, message)
-                .whenComplete((result, exception) -> {
+            System.out.println("Published order: " + event.orderId());
 
-                    if (exception == null) {
-                        System.out.println("Published: " + message);
-                    } else {
-                        System.err.println("Publishing failed: "
-                                + exception.getMessage());
-                    }
-                });
+            System.out.println("Partition: "
+                    + result.getRecordMetadata().partition());
+
+            System.out.println("Offset: "
+                    + result.getRecordMetadata().offset());
+
+            return event;
+        });
     }
 }
