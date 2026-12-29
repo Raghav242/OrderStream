@@ -4,35 +4,9 @@ OrderStream is an event-driven order processing and Kafka experimentation platfo
 
 ## Architecture
 
-```mermaid
-flowchart TD
-    Browser["React dashboard"] --> Proxy["NGINX / API proxy"]
+![OrderStream architecture — React dashboard, Spring Boot microservices, PostgreSQL, Kafka and observability](docs/images/orderstream-architecture.svg)
 
-    subgraph Backend["Spring Boot microservices"]
-        O["Order"]
-        I["Inventory"]
-        P["Payment"]
-        N["Notification"]
-    end
-
-    Proxy --> O & I & P & N
-    O & I & P & N <-->|Service-owned schemas| DB[("PostgreSQL<br/>Business state · Processed events · Outbox")]
-
-    subgraph Kafka["Kafka · 3 KRaft brokers"]
-        K["8 Saga topics + DLTs<br/>3 partitions · RF 3 · min ISR 2"]
-    end
-
-    O & I & P <-->|Outbox publish / consume| K
-    K -->|Final order events| N
-    N -.->|Dead letters / replay| K
-
-    K --- UI["Kafka UI"]
-    K --> Exporter["Kafka exporter"]
-    Backend -->|Actuator metrics| Prom["Prometheus"]
-    Exporter --> Prom
-    Proxy -->|Read-only queries| Prom
-    Prom --> Grafana["Grafana"]
-```
+NGINX also proxies read-only Prometheus queries to the dashboard. Kafka events use transactional outbox publishing and at-least-once delivery; each service owns its PostgreSQL schema.
 
 **Saga flow:** `OrderCreated → InventoryReserved → PaymentCompleted → OrderConfirmed`. Insufficient stock produces `InventoryRejected` and cancels the order. A `PaymentFailed` event independently triggers inventory release and order cancellation; notifications consume the final order status.
 
