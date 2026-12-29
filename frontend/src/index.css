@@ -1,0 +1,77 @@
+@import 'tailwindcss';
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* Colour roles. Chart series and status steps follow the validated reference palette
+   (series slots 1-4 for the four services; status colours are never series colours). */
+:root {
+  --page: #f9f9f9;
+  --surface: #ffffff;
+  --surface-2: #f3f3f3;
+  --ink: #191919;
+  --ink-2: #666666;
+  --ink-3: #8a8a8a;
+  --line: #e7e7e7;
+  --axis: #c2c2c2;
+  --accent: #257de0;
+  --accent-ink: #ffffff;
+  --s1: #257de0;
+  --s2: #f47230;
+  --s3: #00b894;
+  --s4: #f2a600;
+  --good: #0aac23;
+  --good-ink: #006c10;
+  --warning: #fbb315;
+  --serious: #f18a59;
+  --critical: #dc3c3d;
+  --critical-ink: #b42828;
+  color-scheme: light;
+}
+.dark {
+  --page: #0b0b0b;
+  --surface: #191919;
+  --surface-2: #222222;
+  --ink: #efefef;
+  --ink-2: #9c9c9c;
+  --ink-3: #7a7a7a;
+  --line: #303030;
+  --axis: #474747;
+  --accent: #338ced;
+  --s1: #338ced;
+  --s2: #e76624;
+  --s3: #00a888;
+  --s4: #d28e05;
+  --good-ink: #53c556;
+  --critical-ink: #eb6263;
+  color-scheme: dark;
+}
+
+@theme inline {
+  --color-page: var(--page);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-ink: var(--ink);
+  --color-ink-2: var(--ink-2);
+  --color-ink-3: var(--ink-3);
+  --color-line: var(--line);
+  --color-accent: var(--accent);
+  --color-good: var(--good);
+  --color-good-ink: var(--good-ink);
+  --color-warning: var(--warning);
+  --color-serious: var(--serious);
+  --color-critical: var(--critical);
+  --color-critical-ink: var(--critical-ink);
+  --font-sans: system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, 'Cascadia Mono', monospace;
+}
+
+html, body, #root { height: 100%; }
+body {
+  background: var(--page);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  -webkit-font-smoothing: antialiased;
+}
+.tabular { font-variant-numeric: tabular-nums; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }

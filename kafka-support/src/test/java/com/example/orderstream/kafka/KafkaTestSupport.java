@@ -41,6 +41,44 @@ public final class KafkaTestSupport {
                 .orElseThrow(() -> new AssertionError("No record with key " + key + " on " + topic));
     }
 
+    /** Counts records with the key on the topic, reading for {@code wait}. */
+    public static int countRecords(EmbeddedKafkaBroker broker, String topic, String key, Duration wait) {
+        return countRecords(broker, topic, key, wait, false);
+    }
+
+    /** As {@link #countRecords(EmbeddedKafkaBroker, String, String, Duration)}, optionally read_committed. */
+    public static int countRecords(EmbeddedKafkaBroker broker, String topic, String key, Duration wait,
+                                   boolean readCommitted) {
+        Map<String, Object> props = KafkaTestUtils.consumerProps(broker, "test-" + UUID.randomUUID(), false);
+        props.put(ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, "earliest");
+        props.put(ConsumerConfig.ISOLATION_LEVEL_CONFIG, readCommitted ? "read_committed" : "read_uncommitted");
+        int count = 0;
+        try (Consumer<String, byte[]> consumer =
+                     new KafkaConsumer<>(props, new StringDeserializer(), new ByteArrayDeserializer())) {
+            consumer.subscribe(List.of(topic));
+            long deadline = System.nanoTime() + wait.toNanos();
+            while (System.nanoTime() < deadline) {
+                for (ConsumerRecord<String, byte[]> record : consumer.poll(Duration.ofMillis(250))) {
+                    if (key.equals(record.key())) {
+                        count++;
+                    }
+                }
+            }
+        }
+        return count;
+    }
+
+    /** Waits until the condition holds. */
+    public static void await(String description, java.util.function.BooleanSupplier condition) throws Exception {
+        long deadline = System.nanoTime() + TIMEOUT.toNanos();
+        while (!condition.getAsBoolean()) {
+            if (System.nanoTime() > deadline) {
+                fail("Timed out waiting for: " + description);
+            }
+            Thread.sleep(100);
+        }
+    }
+
     public static void assertNoRecord(EmbeddedKafkaBroker broker, String topic, String key, Duration wait) {
         findRecord(broker, topic, key, wait).ifPresent(record ->
                 fail("Unexpected record with key " + key + " on " + topic + ": " + utf8(record.value())));

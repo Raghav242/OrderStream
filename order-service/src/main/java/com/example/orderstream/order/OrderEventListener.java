@@ -46,7 +46,7 @@ public class OrderEventListener {
                    @Header(KafkaHeaders.RECEIVED_KEY) String key, ConsumerRecordMetadata meta) {
         logReceived(event, key, meta);
         failureSimulator.apply(event.orderId(), event.eventId());
-        orderService.cancel(event.orderId(), "Inventory rejected: " + event.reason());
+        orderService.onInventoryRejected(event, meta);
     }
 
     @KafkaHandler
@@ -54,7 +54,7 @@ public class OrderEventListener {
                    @Header(KafkaHeaders.RECEIVED_KEY) String key, ConsumerRecordMetadata meta) {
         logReceived(event, key, meta);
         failureSimulator.apply(event.orderId(), event.eventId());
-        orderService.confirm(event.orderId());
+        orderService.onPaymentCompleted(event, meta);
     }
 
     @KafkaHandler
@@ -62,7 +62,7 @@ public class OrderEventListener {
                    @Header(KafkaHeaders.RECEIVED_KEY) String key, ConsumerRecordMetadata meta) {
         logReceived(event, key, meta);
         failureSimulator.apply(event.orderId(), event.eventId());
-        orderService.cancel(event.orderId(), "Payment failed: " + event.reason());
+        orderService.onPaymentFailed(event, meta);
     }
 
     @KafkaHandler(isDefault = true)

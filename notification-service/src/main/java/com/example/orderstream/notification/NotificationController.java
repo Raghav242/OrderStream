@@ -1,6 +1,7 @@
 package com.example.orderstream.notification;
 
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
@@ -8,15 +9,15 @@ import java.util.List;
 @RestController
 public class NotificationController {
 
-    private final NotificationEventListener notifications;
+    private final NotificationService notificationService;
 
-    public NotificationController(NotificationEventListener notifications) {
-        this.notifications = notifications;
+    public NotificationController(NotificationService notificationService) {
+        this.notificationService = notificationService;
     }
 
-    /** Notifications sent by this instance. */
+    /** Sent notifications, newest first, optionally for one order. */
     @GetMapping("/notifications")
-    public List<NotificationEventListener.Notification> getNotifications() {
-        return notifications.sent();
+    public List<NotificationService.Notification> getNotifications(@RequestParam(required = false) String orderId) {
+        return notificationService.find(orderId);
     }
 }

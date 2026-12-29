@@ -1,5 +1,6 @@
 package com.example.orderstream.kafka;
 
+import io.micrometer.core.instrument.MeterRegistry;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.common.TopicPartition;
 import org.apache.kafka.common.header.internals.RecordHeader;
@@ -64,6 +65,7 @@ public class KafkaErrorHandlingConfig implements DisposableBean {
     @Bean
     public DefaultErrorHandler kafkaErrorHandler(
             DeadLetterPublishingRecoverer deadLetterPublishingRecoverer,
+            MeterRegistry meterRegistry,
             @Value("${orderstream.kafka.retry.max-retries:3}") int maxRetries,
             @Value("${orderstream.kafka.retry.initial-interval:1s}") Duration initialInterval,
             @Value("${orderstream.kafka.retry.multiplier:2.0}") double multiplier,
@@ -77,7 +79,7 @@ public class KafkaErrorHandlingConfig implements DisposableBean {
         DefaultErrorHandler errorHandler = new DefaultErrorHandler(deadLetterPublishingRecoverer, backOff);
         errorHandler.addNotRetryableExceptions(PermanentEventException.class);
         errorHandler.setCommitRecovered(true);
-        errorHandler.setRetryListeners(new LoggingRetryListener(maxRetries));
+        errorHandler.setRetryListeners(new LoggingRetryListener(maxRetries, meterRegistry));
         return errorHandler;
     }
 
@@ -122,18 +124,21 @@ public class KafkaErrorHandlingConfig implements DisposableBean {
         }
     }
 
-    /** Logs each failed delivery, each retry decision outcome and each DLT publication. */
+    /** Logs and counts each failed delivery, DLT publication and failed DLT publication. */
     static class LoggingRetryListener implements RetryListener {
 
         private final int maxRetries;
+        private final MeterRegistry meterRegistry;
 
-        LoggingRetryListener(int maxRetries) {
+        LoggingRetryListener(int maxRetries, MeterRegistry meterRegistry) {
             this.maxRetries = maxRetries;
+            this.meterRegistry = meterRegistry;
         }
 
         @Override
         public void failedDelivery(ConsumerRecord<?, ?> record, Exception ex, int deliveryAttempt) {
             Throwable cause = NestedExceptionUtils.getMostSpecificCause(ex);
+            meterRegistry.counter("orderstream.kafka.failed.deliveries", "topic", record.topic()).increment();
             log.warn("[RETRY] attempt {}/{} failed topic={} partition={} offset={} key={}: {}: {}",
                     deliveryAttempt, maxRetries + 1, record.topic(), record.partition(), record.offset(),
                     record.key(), cause.getClass().getSimpleName(), cause.getMessage());
@@ -141,6 +146,7 @@ public class KafkaErrorHandlingConfig implements DisposableBean {
 
         @Override
         public void recovered(ConsumerRecord<?, ?> record, Exception ex) {
+            meterRegistry.counter("orderstream.dlt.published", "topic", record.topic()).increment();
             log.error("[DLT] published topic={} partition={} offset={} key={} to {}-{}; source offset committed",
                     record.topic(), record.partition(), record.offset(), record.key(),
                     DeadLetterTopics.of(record.topic()), record.partition());
@@ -148,6 +154,7 @@ public class KafkaErrorHandlingConfig implements DisposableBean {
 
         @Override
         public void recoveryFailed(ConsumerRecord<?, ?> record, Exception original, Exception failure) {
+            meterRegistry.counter("orderstream.dlt.failed", "topic", record.topic()).increment();
             log.error("[DLT FAILED] could not dead-letter topic={} partition={} offset={} key={}; "
                             + "offset not committed, record will be redelivered: {}",
                     record.topic(), record.partition(), record.offset(), record.key(), failure.getMessage());

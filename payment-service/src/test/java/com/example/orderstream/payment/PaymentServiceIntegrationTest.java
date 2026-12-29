@@ -9,14 +9,13 @@ import com.example.orderstream.kafka.DeadLetterTopics;
 import com.example.orderstream.kafka.FailureSimulator;
 import com.example.orderstream.kafka.PermanentEventException;
 import com.example.orderstream.kafka.TransientEventException;
+import com.example.orderstream.kafka.test.OrderStreamIntegrationTest;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.kafka.support.serializer.DeserializationException;
 import org.springframework.kafka.test.EmbeddedKafkaBroker;
-import org.springframework.kafka.test.context.EmbeddedKafka;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.math.BigDecimal;
@@ -29,15 +28,12 @@ import static com.example.orderstream.kafka.KafkaTestSupport.assertDeadLettered;
 import static com.example.orderstream.kafka.KafkaTestSupport.assertNoRecord;
 import static com.example.orderstream.kafka.KafkaTestSupport.awaitCommittedPast;
 import static com.example.orderstream.kafka.KafkaTestSupport.awaitRecord;
+import static com.example.orderstream.kafka.KafkaTestSupport.countRecords;
 import static com.example.orderstream.kafka.KafkaTestSupport.sendRaw;
 import static org.assertj.core.api.Assertions.assertThat;
 
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE, properties = {
-        "spring.kafka.bootstrap-servers=${spring.embedded.kafka.brokers}",
-        "orderstream.kafka.retry.initial-interval=100ms",
-        "orderstream.kafka.retry.max-interval=400ms"})
-@EmbeddedKafka(partitions = 3)
-class PaymentErrorHandlingIntegrationTest {
+@OrderStreamIntegrationTest
+class PaymentServiceIntegrationTest {
 
     private static final String GROUP = "payment-group";
     private static final String SOURCE = Topics.INVENTORY_RESERVED;
@@ -50,6 +46,9 @@ class PaymentErrorHandlingIntegrationTest {
 
     @Autowired
     private KafkaTemplate<String, OrderEvent> kafkaTemplate;
+
+    @Autowired
+    private PaymentService paymentService;
 
     @Autowired
     private FailureSimulator failureSimulator;
@@ -67,6 +66,22 @@ class PaymentErrorHandlingIntegrationTest {
     }
 
     @Test
+    void duplicatesAndRedeliveriesChargeOnce() throws Exception {
+        InventoryReservedEvent event = reserved("ORD-" + suffix(), "250.00");
+        send(event, 0);
+        send(event, 0);
+        // The same order again under a new eventId (e.g. an upstream re-publish).
+        send(new InventoryReservedEvent(UUID.randomUUID().toString(), event.orderId(), "Laptop", 1,
+                event.amount(), Instant.now()), 0);
+
+        awaitRecord(broker, Topics.PAYMENTS_COMPLETED, event.orderId());
+        assertThat(countRecords(broker, Topics.PAYMENTS_COMPLETED, event.orderId(), Duration.ofSeconds(3)))
+                .isEqualTo(1);
+        assertThat(paymentService.find(event.orderId())).hasValueSatisfying(payment ->
+                assertThat(payment.status()).isEqualTo(Payment.Status.COMPLETED));
+    }
+
+    @Test
     void exhaustedRetriesGoToTheDltWithPayloadKeyAndMetadata() throws Exception {
         InventoryReservedEvent event = reserved("FAIL-PAYMENT-TRANSIENT-9-" + suffix(), "100.00");
         long offset = send(event, 2);
@@ -78,7 +93,7 @@ class PaymentErrorHandlingIntegrationTest {
         assertThat(json.readValue(dlt.value(), OrderEvent.class)).isEqualTo(event);
         assertThat(failureSimulator.attempts(event.eventId())).isEqualTo(4); // 1 attempt + 3 retries
         awaitCommittedPast(broker, GROUP, SOURCE, 2, offset);
-        assertNoRecord(broker, Topics.PAYMENTS_COMPLETED, event.orderId(), Duration.ofSeconds(1));
+        assertThat(paymentService.find(event.orderId())).isEmpty();
     }
 
     @Test
@@ -86,9 +101,8 @@ class PaymentErrorHandlingIntegrationTest {
         InventoryReservedEvent event = reserved("FAIL-PAYMENT-PERMANENT-" + suffix(), "100.00");
         long offset = send(event, 1);
 
-        ConsumerRecord<String, byte[]> dlt = awaitRecord(broker, DLT, event.orderId());
-
-        assertDeadLettered(dlt, SOURCE, 1, offset, GROUP, PermanentEventException.class);
+        assertDeadLettered(awaitRecord(broker, DLT, event.orderId()), SOURCE, 1, offset, GROUP,
+                PermanentEventException.class);
         assertThat(failureSimulator.attempts(event.eventId())).isEqualTo(1);
         awaitCommittedPast(broker, GROUP, SOURCE, 1, offset);
     }
@@ -125,6 +139,8 @@ class PaymentErrorHandlingIntegrationTest {
         ConsumerRecord<String, byte[]> failed = awaitRecord(broker, Topics.PAYMENTS_FAILED, event.orderId());
 
         assertThat(json.readValue(failed.value(), OrderEvent.class)).isInstanceOf(PaymentFailedEvent.class);
+        assertThat(paymentService.find(event.orderId())).hasValueSatisfying(payment ->
+                assertThat(payment.status()).isEqualTo(Payment.Status.FAILED));
         assertNoRecord(broker, DLT, event.orderId(), Duration.ofSeconds(2));
     }
 

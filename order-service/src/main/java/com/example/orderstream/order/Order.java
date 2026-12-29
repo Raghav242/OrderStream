@@ -1,6 +1,7 @@
 package com.example.orderstream.order;
 
 import java.math.BigDecimal;
+import java.time.OffsetDateTime;
 
 public record Order(
         String orderId,
@@ -8,12 +9,10 @@ public record Order(
         int quantity,
         BigDecimal amount,
         Status status,
-        String reason
+        String reason,
+        OffsetDateTime createdAt,
+        OffsetDateTime updatedAt
 ) {
 
     public enum Status { PENDING, CONFIRMED, CANCELLED }
-
-    Order withStatus(Status newStatus, String newReason) {
-        return new Order(orderId, product, quantity, amount, newStatus, newReason);
-    }
 }

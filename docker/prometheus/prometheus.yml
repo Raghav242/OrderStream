@@ -1,0 +1,17 @@
+global:
+  scrape_interval: 5s
+
+scrape_configs:
+  # DNS discovery finds every replica of a service (docker compose up --scale).
+  - job_name: orderstream-services
+    metrics_path: /actuator/prometheus
+    dns_sd_configs:
+      - { names: [order-service], type: A, port: 8080 }
+      - { names: [inventory-service], type: A, port: 8081 }
+      - { names: [payment-service], type: A, port: 8082 }
+      - { names: [notification-service], type: A, port: 8083 }
+
+  # Brokers, topics, partitions and consumer group lag.
+  - job_name: kafka
+    static_configs:
+      - targets: [kafka-exporter:9308]

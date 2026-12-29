@@ -4,8 +4,8 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
-import java.util.Collection;
-import java.util.concurrent.CompletableFuture;
+import java.util.List;
+import java.util.Map;
 
 @RestController
 @RequestMapping("/orders")
@@ -19,9 +19,14 @@ public class OrderController {
 
     /** Places an order. Returns 202 with the PENDING order; the saga completes asynchronously. */
     @PostMapping
-    public CompletableFuture<ResponseEntity<Order>> createOrder(@RequestBody CreateOrderRequest request) {
-        return orderService.create(request)
-                .thenApply(order -> ResponseEntity.accepted().body(order));
+    public ResponseEntity<Order> createOrder(@RequestBody CreateOrderRequest request) {
+        return ResponseEntity.accepted().body(orderService.create(request));
+    }
+
+    /** Order counts by status, over all orders. */
+    @GetMapping("/stats")
+    public Map<Order.Status, Long> getStats() {
+        return orderService.countByStatus();
     }
 
     @GetMapping("/{orderId}")
@@ -29,9 +34,10 @@ public class OrderController {
         return ResponseEntity.of(orderService.find(orderId));
     }
 
+    /** All orders, newest first; {@code ?status=PENDING} lists workflows that have not finished. */
     @GetMapping
-    public Collection<Order> getOrders() {
-        return orderService.findAll();
+    public List<Order> getOrders(@RequestParam(required = false) Order.Status status) {
+        return orderService.findAll(status);
     }
 
     @ExceptionHandler(IllegalArgumentException.class)

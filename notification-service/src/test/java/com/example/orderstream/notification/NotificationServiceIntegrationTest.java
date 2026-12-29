@@ -6,30 +6,25 @@ import com.example.orderstream.events.OrderEvent;
 import com.example.orderstream.events.Topics;
 import com.example.orderstream.kafka.DeadLetterTopics;
 import com.example.orderstream.kafka.TransientEventException;
+import com.example.orderstream.kafka.test.OrderStreamIntegrationTest;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.kafka.test.EmbeddedKafkaBroker;
-import org.springframework.kafka.test.context.EmbeddedKafka;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.math.BigDecimal;
-import java.time.Duration;
 import java.time.Instant;
 import java.util.UUID;
 
 import static com.example.orderstream.kafka.KafkaTestSupport.assertDeadLettered;
+import static com.example.orderstream.kafka.KafkaTestSupport.await;
 import static com.example.orderstream.kafka.KafkaTestSupport.awaitCommittedPast;
 import static com.example.orderstream.kafka.KafkaTestSupport.awaitRecord;
 import static org.assertj.core.api.Assertions.assertThat;
 
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE, properties = {
-        "spring.kafka.bootstrap-servers=${spring.embedded.kafka.brokers}",
-        "orderstream.kafka.retry.initial-interval=100ms",
-        "orderstream.kafka.retry.max-interval=400ms"})
-@EmbeddedKafka(partitions = 3)
-class NotificationErrorHandlingIntegrationTest {
+@OrderStreamIntegrationTest
+class NotificationServiceIntegrationTest {
 
     private static final String GROUP = "notification-group";
 
@@ -40,7 +35,7 @@ class NotificationErrorHandlingIntegrationTest {
     private KafkaTemplate<String, OrderEvent> kafkaTemplate;
 
     @Autowired
-    private NotificationEventListener notifications;
+    private NotificationService notifications;
 
     @Test
     void exhaustedRetriesAreDeadLetteredWithoutNotifying() throws Exception {
@@ -55,21 +50,20 @@ class NotificationErrorHandlingIntegrationTest {
         assertDeadLettered(dlt, Topics.ORDERS_CONFIRMED, 0, offset, GROUP, TransientEventException.class);
         assertThat(JsonMapper.builder().build().readValue(dlt.value(), OrderEvent.class)).isEqualTo(event);
         awaitCommittedPast(broker, GROUP, Topics.ORDERS_CONFIRMED, 0, offset);
-        assertThat(notifications.sent()).noneMatch(n -> n.orderId().equals(orderId));
+        assertThat(notifications.find(orderId)).isEmpty();
     }
 
     @Test
-    void transientFailureIsRetriedAndNotifiesOnce() throws Exception {
+    void retriedAndDuplicatedEventsNotifyOnce() throws Exception {
         String orderId = "FAIL-NOTIFICATION-TRANSIENT-1-" + suffix();
-        kafkaTemplate.send(Topics.ORDERS_CANCELLED, orderId, new OrderCancelledEvent(
-                UUID.randomUUID().toString(), orderId, "Declined", Instant.now())).get();
+        OrderCancelledEvent event = new OrderCancelledEvent(UUID.randomUUID().toString(), orderId, "Declined",
+                Instant.now());
+        kafkaTemplate.send(Topics.ORDERS_CANCELLED, orderId, event).get();
+        kafkaTemplate.send(Topics.ORDERS_CANCELLED, orderId, event).get();
 
-        long deadline = System.nanoTime() + Duration.ofSeconds(30).toNanos();
-        while (notifications.sent().stream().noneMatch(n -> n.orderId().equals(orderId))
-                && System.nanoTime() < deadline) {
-            Thread.sleep(100);
-        }
-        assertThat(notifications.sent()).filteredOn(n -> n.orderId().equals(orderId)).hasSize(1);
+        await("notification sent", () -> !notifications.find(orderId).isEmpty());
+        Thread.sleep(2000);
+        assertThat(notifications.find(orderId)).hasSize(1);
     }
 
     private static String suffix() {

@@ -1,0 +1,7 @@
+apiVersion: 1
+providers:
+  - name: orderstream
+    folder: OrderStream
+    type: file
+    options:
+      path: /var/lib/grafana/dashboards

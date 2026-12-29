@@ -16,11 +16,8 @@ import org.springframework.kafka.support.KafkaHeaders;
 import org.springframework.messaging.handler.annotation.Header;
 import org.springframework.stereotype.Component;
 
-import java.time.Instant;
-import java.util.List;
-import java.util.concurrent.CopyOnWriteArrayList;
 
-/** Simulates notifying the customer of the final order status. */
+/** Notifies the customer of the final order status (see {@link NotificationService}). */
 @Component
 @KafkaListener(
         topics = {Topics.ORDERS_CONFIRMED, Topics.ORDERS_CANCELLED},
@@ -28,17 +25,16 @@ import java.util.concurrent.CopyOnWriteArrayList;
 )
 public class NotificationEventListener {
 
-    public record Notification(String orderId, String message, Instant sentAt) {
-    }
-
     private static final Logger log = LoggerFactory.getLogger(NotificationEventListener.class);
 
-    private final List<Notification> sent = new CopyOnWriteArrayList<>();
+    private final NotificationService notificationService;
     private final FailureSimulator failureSimulator;
     private final String instanceId;
 
-    public NotificationEventListener(FailureSimulator failureSimulator, @Value("${app.instance-id}") String instanceId) {
+    public NotificationEventListener(FailureSimulator failureSimulator, NotificationService notificationService,
+                                     @Value("${app.instance-id}") String instanceId) {
         this.failureSimulator = failureSimulator;
+        this.notificationService = notificationService;
         this.instanceId = instanceId;
     }
 
@@ -47,7 +43,7 @@ public class NotificationEventListener {
                    @Header(KafkaHeaders.RECEIVED_KEY) String key, ConsumerRecordMetadata meta) {
         logReceived(event, key, meta);
         failureSimulator.apply(event.orderId(), event.eventId());
-        send(event.orderId(), "Your order " + event.orderId() + " for " + event.quantity()
+        notificationService.send(event, meta, "Your order " + event.orderId() + " for " + event.quantity()
                 + " x " + event.product() + " is confirmed.");
     }
 
@@ -56,7 +52,7 @@ public class NotificationEventListener {
                    @Header(KafkaHeaders.RECEIVED_KEY) String key, ConsumerRecordMetadata meta) {
         logReceived(event, key, meta);
         failureSimulator.apply(event.orderId(), event.eventId());
-        send(event.orderId(), "Your order " + event.orderId() + " was cancelled: " + event.reason());
+        notificationService.send(event, meta, "Your order " + event.orderId() + " was cancelled: " + event.reason());
     }
 
     @KafkaHandler(isDefault = true)
@@ -65,14 +61,6 @@ public class NotificationEventListener {
         throw new PermanentEventException("Unexpected event type " + event.getClass().getSimpleName());
     }
 
-    public List<Notification> sent() {
-        return List.copyOf(sent);
-    }
-
-    private void send(String orderId, String message) {
-        sent.add(new Notification(orderId, message, Instant.now()));
-        log.info("[NOTIFICATION] instance={} {}", instanceId, message);
-    }
 
     private void logReceived(OrderEvent event, String key, ConsumerRecordMetadata meta) {
         log.info("[RECEIVED] instance={} topic={} type={} key={} partition={} offset={}",
