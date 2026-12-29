@@ -71,7 +71,7 @@ docker compose up -d
 
 docker exec kafka /opt/kafka/bin/kafka-topics.sh --create --if-not-exists \
   --bootstrap-server localhost:9092 --topic orders.created \
-  --partitions 1 --replication-factor 1
+  --partitions 3 --replication-factor 1
 
 ./mvnw spring-boot:run
 ```
